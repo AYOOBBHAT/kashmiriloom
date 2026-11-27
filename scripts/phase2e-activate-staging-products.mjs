@@ -1,0 +1,20 @@
+﻿import { existsSync, readFileSync, readdirSync } from "node:fs";
+import path from "node:path";
+import { createRequire } from "node:module";
+import { fileURLToPath } from "node:url";
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+function load(file){ if(!existsSync(file)) return; for(const line of readFileSync(file,"utf8").split(/\r?\n/)){ const t=line.trim(); if(!t||t.startsWith("#")||!t.includes("=")) continue; const i=t.indexOf("="); let v=t.slice(i+1); if((v.startsWith('"')&&v.endsWith('"'))||(v.startsWith("'")&&v.endsWith("'"))) v=v.slice(1,-1); process.env[t.slice(0,i).trim()]??=v; }}
+load("C:\\Users\\AYOOB\\kashmiriloom-cf-preview\\.dev.vars");
+const uri=process.env.MONGODB_URI||"";
+const dbName=/\/([^/?]+)(\?|$)/.exec(uri)?.[1];
+if(dbName!=="kashmiriloom-preview") throw new Error("bad db "+dbName);
+const mongoPkg=readdirSync(path.join(root,"node_modules/.pnpm")).find(n=>n.startsWith("mongodb@"));
+const req=createRequire(path.join(root,"node_modules/.pnpm",mongoPkg,"node_modules/mongodb/package.json"));
+const {MongoClient}=req("mongodb");
+const client=new MongoClient(uri,{maxPoolSize:2});
+await client.connect();
+const db=client.db(dbName);
+const res=await db.collection("products").updateMany({slug:{$in:["nishat","dal-garden","kalamkari-1-19"]}},{$set:{active:true}});
+const active=await db.collection("products").countDocuments({active:true});
+console.log(JSON.stringify({matched:res.matchedCount,modified:res.modifiedCount,active},null,2));
+await client.close();
