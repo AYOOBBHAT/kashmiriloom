@@ -1,0 +1,78 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  // Phase 3.7B.1 — production candidate: no public workers.dev / routes until authorized.
+  // Do NOT deploy until a separate authorization is granted.
+  // Do NOT reuse preview KV / D1 IDs from wrangler.jsonc.
+  // Default scripts (pnpm cf:deploy) continue to use wrangler.jsonc (preview).
+  "name": "kashmiriloom",
+  "main": ".open-next/worker.js",
+  "compatibility_date": "2025-10-08",
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  // Keep the storefront off workers.dev while Vercel remains production.
+  "workers_dev": false,
+  "rules": [
+    { "type": "CompiledWasm", "globs": ["**/*.wasm"], "fallthrough": true }
+  ],
+  "assets": {
+    "directory": ".open-next/assets",
+    "binding": "ASSETS"
+  },
+  "observability": {
+    "enabled": true,
+    "head_sampling_rate": 0.05
+  },
+  // Non-secret runtime flags only. Secrets go in Wrangler secrets / dashboard.
+  // Do NOT set PREVIEW_STAGING_GUARD here.
+  "vars": {
+    "NEXTJS_ENV": "production",
+    "EMAIL_FROM": "support@kashmiriloom.com"
+  },
+  "services": [
+    {
+      "binding": "WORKER_SELF_REFERENCE",
+      "service": "kashmiriloom"
+    },
+    {
+      "binding": "ARGON2_HASHER",
+      "service": "kashmiriloom-argon2"
+    }
+  ],
+  "kv_namespaces": [
+    {
+      "binding": "NEXT_INC_CACHE_KV",
+      // Provisioned Phase 3.5 — title kashmiriloom-inc-cache
+      "id": "5b589316e16948a5bf799c569671a6c5"
+    }
+  ],
+  "d1_databases": [
+    {
+      "binding": "NEXT_TAG_CACHE_D1",
+      "database_name": "kashmiriloom-tag-cache",
+      // Provisioned Phase 3.5
+      "database_id": "0b8ca84c-1d1e-4ed6-954e-fe49bac0da29"
+    }
+  ],
+  // Optional R2 incremental cache — only after R2 subscription is verified available.
+  // Uncomment and bind when open-next.config switches to r2-incremental-cache (future phase).
+  // "r2_buckets": [
+  //   { "binding": "NEXT_INC_CACHE_R2", "bucket_name": "kashmiriloom-inc-cache" }
+  // ],
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "NEXT_CACHE_DO_QUEUE",
+        "class_name": "DOQueueHandler"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": ["DOQueueHandler"]
+    }
+  ]
+  // Custom domains / routes: do not activate until cutover authorization.
+  // Example (NOT ENABLED):
+  // "routes": [{ "pattern": "www.example.com/*", "zone_name": "example.com" }]
+  // "custom_domains" / triggers: none configured.
+}

@@ -1,0 +1,14 @@
+{
+  "$schema": "../../node_modules/wrangler/config-schema.json",
+  // Ephemeral Phase 3.7A verification only — do not `wrangler deploy` this config.
+  "name": "kashmiriloom-argon2-verify-ephemeral",
+  "main": "verify-caller.mjs",
+  "compatibility_date": "2025-10-08",
+  "workers_dev": true,
+  "services": [
+    {
+      "binding": "ARGON2_HASHER",
+      "service": "kashmiriloom-argon2"
+    }
+  ]
+}

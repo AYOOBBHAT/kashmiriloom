@@ -1,0 +1,64 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "kashmiriloom-preview",
+  "main": ".open-next/worker.js",
+  "compatibility_date": "2025-10-08",
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  "rules": [
+    { "type": "CompiledWasm", "globs": ["**/*.wasm"], "fallthrough": true }
+  ],
+  "assets": {
+    "directory": ".open-next/assets",
+    "binding": "ASSETS",
+  },
+  // Catalogue/PPR requests were hitting the 256KB Workers log cap via dense
+  // mongoose/diagnostics payloads, which correlated with canceled hangs.
+  // Keep logs on, but sample aggressively until catalogue CPU is under control.
+  "observability": {
+    "enabled": true,
+    "head_sampling_rate": 0.05,
+  },
+  // Optional Phase 2B diagnostics (set to "1" temporarily when debugging preview).
+  "vars": {
+    "PREVIEW_AUTH_TIMING": "0",
+    "PREVIEW_CATALOGUE_DIAG": "0",
+    "PREVIEW_MONGO_DIAG": "0",
+  },
+  "services": [
+    {
+      "binding": "WORKER_SELF_REFERENCE",
+      "service": "kashmiriloom-preview",
+    },
+    {
+      "binding": "ARGON2_HASHER",
+      "service": "kashmiriloom-argon2-probe",
+    },
+  ],
+  "kv_namespaces": [
+    {
+      "binding": "NEXT_INC_CACHE_KV",
+      "id": "c79badc1c8864a8eb974093370d0070d",
+    },
+  ],
+  "d1_databases": [
+    {
+      "binding": "NEXT_TAG_CACHE_D1",
+      "database_name": "kashmiriloom-preview-tag-cache",
+      "database_id": "f8c060d8-b83f-4e93-a90a-25c32b473cc8",
+    },
+  ],
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "NEXT_CACHE_DO_QUEUE",
+        "class_name": "DOQueueHandler",
+      },
+    ],
+  },
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": ["DOQueueHandler"],
+    },
+  ],
+}

@@ -10,7 +10,7 @@ import {
   adminCookieOptions,
   sessionSecret,
 } from "@/lib/auth/cookie";
-import { connectToDatabase } from "@/lib/mongodb";
+import { withDatabaseRetry } from "@/lib/mongodb";
 import { Admin } from "@/lib/models/admin";
 import { CatalogueAccessError } from "@/lib/catalogue-error";
 
@@ -54,12 +54,13 @@ export async function getCurrentAdmin(): Promise<CurrentAdmin | null> {
   if (!adminId || !/^[a-f\d]{24}$/i.test(adminId) || !isValidObjectId(adminId)) {
     return null;
   }
-  await connectToDatabase();
-  const admin = await Admin.findById(adminId).select("email").lean<{ email: string } | null>();
-  if (!admin?.email) {
-    return null;
-  }
-  return { id: adminId, email: admin.email };
+  return withDatabaseRetry(async () => {
+    const admin = await Admin.findById(adminId).select("email").lean<{ email: string } | null>();
+    if (!admin?.email) {
+      return null;
+    }
+    return { id: adminId, email: admin.email };
+  });
 }
 
 export async function createAdminSession(adminId: string): Promise<void> {

@@ -70,5 +70,8 @@ describe("public SEO addresses", () => {
     assert.doesNotMatch(product, /canonical: absoluteUrl\("\/"\)/);
     assert.match(collection, /canonical: absoluteUrl\(`\/collections\/\$\{result\.data\.slug\}`\)/);
     assert.doesNotMatch(collection, /generateStaticParams/);
+    // Product detail must not prerender sample slugs via generateStaticParams on CF preview
+    // (poisoned Suspense holes). See docs/phase3-1-product-detail-investigation.md.
+    assert.doesNotMatch(product, /export function generateStaticParams/);
   });
 });

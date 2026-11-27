@@ -1,15 +1,15 @@
-import { catalogueClientProduct } from "@/lib/catalogue/client-product";
-import { listPublicCategories } from "@/lib/categories/public";
-import { listActiveProducts, withCatalogue } from "@/lib/products/repository";
+import { listCatalogueClientIndex } from "@/lib/catalogue/client-index";
+import { listNavCategories } from "@/lib/categories/public";
+import { withCatalogue } from "@/lib/products/repository";
 import { CatalogueBridge } from "@/components/catalogue-bridge";
 import { SiteHeader } from "@/components/site-header";
 
 export async function HeaderCatalogue() {
   const [result, categories] = await Promise.all([
-    withCatalogue(() => listActiveProducts()),
-    withCatalogue(() => listPublicCategories()),
+    withCatalogue(() => listCatalogueClientIndex()),
+    withCatalogue(() => listNavCategories()),
   ]);
-  const navCategories = categories.ok ? categories.data.map((category) => ({ slug: category.slug, name: category.name })) : [];
+  const navCategories = categories.ok ? categories.data : [];
   if (!result.ok) {
     return (
       <>
@@ -23,7 +23,7 @@ export async function HeaderCatalogue() {
     <>
       <CatalogueBridge
         status="ready"
-        products={result.data.map(catalogueClientProduct)}
+        products={result.data}
         categories={navCategories}
         message={null}
       />

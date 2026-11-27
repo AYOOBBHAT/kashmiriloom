@@ -15,6 +15,7 @@ import { livePaymentGateway } from "@/lib/payments/razorpay";
 import { paymentSignature, signaturesMatch, webhookSignature } from "@/lib/payments/signature";
 import { UNPAID_HOLD_MS, type PaymentStatus } from "@/lib/payments/status";
 import { withVerifiedPayment } from "@/lib/payments/verified";
+import { notifyOrderPaid } from "@/lib/orders/paid-notification";
 
 const ORDER_ID = /^order_[A-Za-z0-9]+$/;
 const PAYMENT_ID = /^pay_[A-Za-z0-9]+$/;
@@ -281,6 +282,7 @@ async function settlePayment(
     return false;
   }
   if (order.paymentStatus === "paid") {
+    await notifyOrderPaid(reference);
     return true;
   }
   if (payment.orderId !== order.razorpayOrderId || payment.currency !== "INR") {
@@ -326,6 +328,10 @@ async function settlePayment(
     );
   });
   const paid = await Order.findOne({ publicReference: reference, paymentStatus: "paid" }).select("publicReference").lean();
+  if (paid) {
+    // Outbox enqueue + delivery attempt; notifyOrderPaid never throws into settlement.
+    await notifyOrderPaid(reference);
+  }
   return Boolean(paid);
 }
 
@@ -349,24 +355,35 @@ async function setStatus(reference: string, status: PaymentStatus, from: Payment
   });
 }
 
+/**
+ * Release an unpaid hold and restore reserved stock.
+ * After a successful restore, expire the public catalogue tag so /shop, collections,
+ * and product detail leave stale stock behind (tag-only — never revalidatePath).
+ */
 async function releaseHold(reference: string): Promise<void> {
   await connectToDatabase();
+  let restoredStock = false;
   try {
     await withVerifiedPayment(async () => {
-      await runOrderTransaction((session) => releaseInSession(reference, session));
+      restoredStock = await runOrderTransaction((session) => releaseInSession(reference, session));
     });
   } catch (error) {
     if (transactionsUnsupported(error)) {
       await withVerifiedPayment(async () => {
-        await releaseInSession(reference, null);
+        restoredStock = await releaseInSession(reference, null);
       });
+    } else {
+      logPaymentError(error);
       return;
     }
-    logPaymentError(error);
+  }
+  if (restoredStock) {
+    await expireCatalogueAfterStockRestore();
   }
 }
 
-async function releaseInSession(reference: string, session: ClientSession | null): Promise<void> {
+/** Returns true only when stock was restored and the hold closed. */
+async function releaseInSession(reference: string, session: ClientSession | null): Promise<boolean> {
   const order = await Order.findOne({
     publicReference: reference,
     paymentStatus: { $in: ["pending", "failed"] },
@@ -376,7 +393,7 @@ async function releaseInSession(reference: string, session: ClientSession | null
     .select("lines paymentStatus fulfilmentStatus")
     .lean<{ lines: OrderLineRecord[]; paymentStatus: PaymentStatus; fulfilmentStatus: FulfilmentStatus } | null>();
   if (!order) {
-    return;
+    return false;
   }
   const restored: OrderLineRecord[] = [];
   try {
@@ -399,6 +416,7 @@ async function releaseInSession(reference: string, session: ClientSession | null
     if (!updated) {
       throw new Error("The unpaid hold could not be closed.");
     }
+    return true;
   } catch (error) {
     if (!session) {
       for (const line of restored) {
@@ -406,6 +424,18 @@ async function releaseInSession(reference: string, session: ClientSession | null
       }
     }
     throw error;
+  }
+}
+
+async function expireCatalogueAfterStockRestore(): Promise<void> {
+  try {
+    // Dynamic import: unit tests load payments/service without resolving next/cache.
+    // Failures must not undo an already-committed stock restore.
+    const { expirePublicCatalogue } = await import("@/lib/catalogue/public-cache");
+    expirePublicCatalogue();
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : "catalogue-expire-failed";
+    console.error(`Catalogue tag expiry after stock restore failed: ${redactSecrets(detail)}`);
   }
 }
 

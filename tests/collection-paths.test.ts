@@ -27,11 +27,12 @@ describe("purchased collection paths", () => {
     assert.deepEqual(paths, ["/collections/ok-weave"]);
   });
 
-  test("checkout revalidates saved product collections rather than three fixed slugs", () => {
+  test("checkout expires catalogue by tag only and does not revalidatePath collections", () => {
     const root = join(dirname(fileURLToPath(import.meta.url)), "..");
     const checkout = readFileSync(join(root, "app/(store)/checkout/actions.ts"), "utf8");
     const config = readFileSync(join(root, "next.config.ts"), "utf8");
-    assert.match(checkout, /purchasedCollectionPaths\(result\.reference\)/);
+    assert.match(checkout, /expirePublicCatalogue\(\)/);
+    assert.doesNotMatch(checkout, /revalidatePath\(/);
     assert.doesNotMatch(checkout, /\/collections\/kani/);
     assert.match(config, /source: "\/orders\/:path\*"/);
     assert.match(config, /source: "\/checkout\/:path\*"/);

@@ -118,6 +118,53 @@ export async function listPublicCategories(): Promise<PublicCategory[]> {
   return result.active;
 }
 
+export type NavCategory = {
+  slug: string;
+  name: string;
+};
+
+/**
+ * Header/footer navigation only. Skips description, images, and measureImages.
+ * Still tagged with PUBLIC_CATALOGUE_TAG so admin updates invalidate it.
+ */
+async function readNavCategories(): Promise<NavCategory[]> {
+  "use cache";
+  cacheTag(PUBLIC_CATALOGUE_TAG);
+  cacheLife("minutes");
+  await io();
+  const started = Date.now();
+  try {
+    await connectToDatabase();
+    const docs = await Category.find({ active: true })
+      .select("slug name")
+      .sort({ displayOrder: 1, name: 1 })
+      .limit(100)
+      .lean<Array<{ slug: string; name: string }>>();
+    if (docs.length > 0) {
+      if (process.env.PREVIEW_CATALOGUE_DIAG?.trim() === "1") {
+        console.info(`preview-catalogue nav-categories count=${docs.length} ms=${Date.now() - started}`);
+      }
+      return docs.map((category) => ({ slug: category.slug, name: category.name }));
+    }
+    const count = await Category.countDocuments({});
+    if (count === 0) {
+      return seedCategories.map((category) => ({ slug: category.slug, name: category.name }));
+    }
+    return [];
+  } catch (error) {
+    if (error instanceof CatalogueAccessError) {
+      throw error;
+    }
+    const detail = error instanceof Error ? error.message : "Unknown database error";
+    console.error(`Nav category query failed: ${redactSecrets(detail)}`);
+    throw new CatalogueAccessError("unavailable", UNAVAILABLE_MESSAGE);
+  }
+}
+
+export function listNavCategories(): Promise<NavCategory[]> {
+  return readNavCategories();
+}
+
 export async function categoryNameMap(): Promise<Map<string, string>> {
   await io();
   return loadCategoryNames();

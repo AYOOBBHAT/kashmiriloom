@@ -10,7 +10,7 @@ import {
   toProblem,
   type CatalogueProblem,
 } from "@/lib/catalogue-error";
-import { connectToDatabase } from "@/lib/mongodb";
+import { connectToDatabase, withDatabaseRetry } from "@/lib/mongodb";
 import { Product, type ProductAttrs } from "@/lib/models/product";
 import { isPaise } from "@/lib/money";
 import { categoryMembership } from "@/lib/products/membership";
@@ -145,23 +145,24 @@ async function readProducts(filter: Record<string, unknown>, sort: ShopSort, lim
   cacheLife("minutes");
   await io();
   try {
-    await connectToDatabase();
-    const [names, docs] = await Promise.all([
-      categoryNameMap(),
-      Product.find({ ...filter, active: true })
-        .select(publicFields)
-        .sort(sortSpec(sort))
-        .limit(limit)
-        .lean<ProductRecord[]>(),
-    ]);
-    const products = docs.flatMap((doc) => {
-      const product = toDto(doc, names);
-      return product ? [product] : [];
-    });
-    const sizes = await measureImages(products.map((product) => product.image));
-    return products.map((product, index) => {
-      const size = sizes[index];
-      return size ? { ...product, imageWidth: size.width, imageHeight: size.height } : product;
+    return await withDatabaseRetry(async () => {
+      const [names, docs] = await Promise.all([
+        categoryNameMap(),
+        Product.find({ ...filter, active: true })
+          .select(publicFields)
+          .sort(sortSpec(sort))
+          .limit(limit)
+          .lean<ProductRecord[]>(),
+      ]);
+      const products = docs.flatMap((doc) => {
+        const product = toDto(doc, names);
+        return product ? [product] : [];
+      });
+      const sizes = await measureImages(products.map((product) => product.image));
+      return products.map((product, index) => {
+        const size = sizes[index];
+        return size ? { ...product, imageWidth: size.width, imageHeight: size.height } : product;
+      });
     });
   } catch (error) {
     if (error instanceof CatalogueAccessError) {

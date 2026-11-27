@@ -1,0 +1,24 @@
+# Local Wrangler / OpenNext preview only. Copy to .dev.vars (gitignored).
+# Do not commit real values. Prefer Wrangler secrets for remote preview.
+#
+# Isolation rules for the Cloudflare preview Worker:
+# - MONGODB_URI MUST use database name kashmiriloom-preview (never kashmiriloom).
+# - PREVIEW_STAGING_GUARD=1 refuses connections to the production database name.
+# - APP_URL MUST be the workers.dev preview origin (never the production site).
+# - RATE_LIMIT_KEY_PREFIX isolates Upstash counters from production.
+# - Use a distinct ADMIN_SESSION_SECRET for preview.
+# - Keep RAZORPAY_MODE=test. Never put live payment secrets here.
+
+NEXTJS_ENV=production
+PREVIEW_STAGING_GUARD=1
+RATE_LIMIT_KEY_PREFIX=kl-preview:
+APP_URL=https://kashmiriloom-preview.kashmiriloom.workers.dev
+MONGODB_URI=mongodb+srv://USER:PASSWORD@CLUSTER.example.mongodb.net/kashmiriloom-preview?retryWrites=true&w=majority
+ADMIN_SESSION_SECRET=replace-with-at-least-32-random-preview-only-characters
+# Shared with kashmiriloom-argon2-probe (Wrangler secret ARGON2_SERVICE_SECRET, ≥32 chars).
+ARGON2_SERVICE_SECRET=replace-with-at-least-32-random-preview-only-characters
+# Optional preview diagnostics (default off): PREVIEW_MONGO_DIAG=1 | PREVIEW_AUTH_TIMING=1
+RAZORPAY_MODE=test
+RAZORPAY_KEY_ID=rzp_test_replace_me
+RAZORPAY_KEY_SECRET=replace-with-the-test-key-secret
+

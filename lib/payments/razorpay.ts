@@ -99,8 +99,37 @@ function withTimeout<T>(work: Promise<T>): Promise<T> {
       },
       (error: unknown) => {
         clearTimeout(timer);
-        reject(error instanceof Error ? error : new Error("Razorpay request failed."));
+        reject(toRazorpayError(error));
       },
     );
   });
+}
+
+/** Preserve status/description from Razorpay SDK object errors for logs (no secrets). */
+export function toRazorpayError(error: unknown): Error {
+  if (error instanceof Error) {
+    return error;
+  }
+  if (error && typeof error === "object") {
+    const record = error as Record<string, unknown>;
+    const nested =
+      record.error && typeof record.error === "object" ? (record.error as Record<string, unknown>) : null;
+    const statusCode =
+      typeof record.statusCode === "number"
+        ? record.statusCode
+        : typeof nested?.code === "number"
+          ? nested.code
+          : null;
+    const description =
+      (typeof nested?.description === "string" && nested.description) ||
+      (typeof record.description === "string" && record.description) ||
+      (typeof record.message === "string" && record.message) ||
+      null;
+    if (statusCode !== null || description) {
+      return new Error(
+        `Razorpay request failed${statusCode !== null ? ` (${statusCode})` : ""}${description ? `: ${description}` : "."}`,
+      );
+    }
+  }
+  return new Error("Razorpay request failed.");
 }

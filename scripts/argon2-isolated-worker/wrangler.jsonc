@@ -1,0 +1,15 @@
+{
+  "name": "kashmiriloom-argon2-probe",
+  "main": "worker.mjs",
+  "compatibility_date": "2025-10-08",
+  "compatibility_flags": ["nodejs_compat"],
+  // No workers.dev public URL: this Worker is reached only via service bindings.
+  "workers_dev": false,
+  "observability": {
+    "enabled": true,
+    "head_sampling_rate": 0.2,
+  },
+  "rules": [
+    { "type": "CompiledWasm", "globs": ["**/*.wasm"], "fallthrough": true }
+  ],
+}

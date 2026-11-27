@@ -15,9 +15,10 @@ import {
   useRateLimitStore,
   type CounterStore,
 } from "@/lib/rate-limit/shared";
-import { loadSeedEnv } from "@/scripts/load-env";
+import { loadSeedEnv, requireIsolatedTestMongo } from "@/scripts/load-env";
 
 loadSeedEnv();
+requireIsolatedTestMongo();
 
 const INVALID = "Those details were not accepted.";
 const LIMITED = "Those details were not accepted. Wait a few minutes before trying again.";

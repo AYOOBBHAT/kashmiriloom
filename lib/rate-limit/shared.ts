@@ -108,9 +108,18 @@ export function resetCustomerAuthLimits(): void {
   memoryStore.reset?.();
 }
 
+function rateLimitKeyPrefix(env: Record<string, string | undefined> = process.env): string {
+  const configured = env.RATE_LIMIT_KEY_PREFIX?.trim();
+  if (configured && configured.length <= 64 && !/[\s\r\n]/.test(configured)) {
+    return configured.endsWith(":") ? configured : `${configured}:`;
+  }
+  return "kl:";
+}
+
 export async function consumeLimit(keys: string[], policy: RatePolicy, now = Date.now()): Promise<LimitOutcome> {
   try {
-    const counts = await Promise.all(keys.map((key) => activeStore().increment(`kl:${key}`, policy.windowMs, now)));
+    const prefix = rateLimitKeyPrefix();
+    const counts = await Promise.all(keys.map((key) => activeStore().increment(`${prefix}${key}`, policy.windowMs, now)));
     const categories = keys.flatMap((key, index) => ((counts[index] ?? 0) > policy.max ? [categoryOf(key)] : []));
     if (categories.length === 0) {
       return { decision: "ok", reason: "ok", categories: [] };

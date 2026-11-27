@@ -22,10 +22,31 @@ export function readTestCheckoutConfig(env: Record<string, string | undefined> =
   if (mode !== "test" || keyId.startsWith("rzp_live_")) {
     return { ok: false, code: "live-blocked", message: LIVE_BLOCKED };
   }
-  if (!keyId.startsWith("rzp_test_") || keySecret.length < 8 || keySecret.startsWith("rzp_live_")) {
+  if (
+    !keyId.startsWith("rzp_test_") ||
+    keySecret.length < 8 ||
+    keySecret.startsWith("rzp_live_") ||
+    isPlaceholderRazorpayCredential(keyId, keySecret)
+  ) {
     return { ok: false, code: "unconfigured", message: UNCONFIGURED };
   }
   return { ok: true, config: { keyId, keySecret } };
+}
+
+/** Reject known scaffold placeholders that still match rzp_test_ / length checks. */
+export function isPlaceholderRazorpayCredential(keyId: string, keySecret: string): boolean {
+  const id = keyId.toLowerCase();
+  const secret = keySecret.toLowerCase();
+  return (
+    id.includes("replace") ||
+    id.includes("your_") ||
+    id.includes("changeme") ||
+    secret.startsWith("replace-with") ||
+    secret.includes("your-") ||
+    secret.includes("changeme") ||
+    secret === "test_secret" ||
+    secret === "secret"
+  );
 }
 
 export function readWebhookSecret(env: Record<string, string | undefined> = process.env): string | null {

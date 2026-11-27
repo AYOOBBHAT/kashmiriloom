@@ -1,6 +1,5 @@
 "use server";
 
-import { revalidatePath } from "next/cache";
 import { expirePublicCatalogue } from "@/lib/catalogue/public-cache";
 import { redirect, unstable_rethrow } from "next/navigation";
 import {
@@ -21,14 +20,9 @@ export type CategoryFormState = {
   attempt: number;
 };
 
-function revalidateCategories(slug?: string) {
+function revalidateCategories(_slug?: string) {
+  // Tag-only: path revalidation hangs Cloudflare Workers regenerating /shop.
   expirePublicCatalogue();
-  revalidatePath("/", "layout");
-  revalidatePath("/admin/categories");
-  revalidatePath("/admin/products");
-  if (slug) {
-    revalidatePath(`/collections/${slug}`);
-  }
 }
 
 export async function saveCategory(

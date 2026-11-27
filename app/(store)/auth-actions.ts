@@ -81,8 +81,14 @@ export async function resetPasswordAction(_previous: AuthFormState, formData: Fo
 export async function signOutAction(): Promise<void> {
   await connection();
   const jar = await cookies();
-  await destroyCustomerSession(jar.get(CUSTOMER_COOKIE_NAME)?.value ?? "");
-  jar.set(CUSTOMER_COOKIE_NAME, "", { ...customerCookieOptions(process.env.NODE_ENV), maxAge: 0 });
+  const raw = jar.get(CUSTOMER_COOKIE_NAME)?.value ?? "";
+  await destroyCustomerSession(normalizeCustomerToken(raw));
+  // Match path/secure/sameSite when clearing so browsers drop the cookie reliably.
+  jar.set(CUSTOMER_COOKIE_NAME, "", {
+    ...customerCookieOptions(process.env.NODE_ENV),
+    maxAge: 0,
+    expires: new Date(0),
+  });
   redirect("/login");
 }
 
@@ -108,5 +114,30 @@ export async function beginGoogleSignIn(_previous: AuthFormState, formData: Form
 
 async function writeSession(token: string): Promise<void> {
   const jar = await cookies();
+  const previous = normalizeCustomerToken(jar.get(CUSTOMER_COOKIE_NAME)?.value ?? "");
+  // Rotate: revoke the prior browser session row so discarded cookies cannot linger as active DB sessions.
+  if (previous && previous !== token) {
+    await destroyCustomerSession(previous);
+  }
   jar.set(CUSTOMER_COOKIE_NAME, token, customerCookieOptions(process.env.NODE_ENV));
+}
+
+/** Prefer the raw cookie value; accept a single decodeURIComponent pass for transport quirks. */
+function normalizeCustomerToken(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed) {
+    return "";
+  }
+  if (/^[A-Za-z0-9_-]{43}$/.test(trimmed)) {
+    return trimmed;
+  }
+  try {
+    const decoded = decodeURIComponent(trimmed);
+    if (/^[A-Za-z0-9_-]{43}$/.test(decoded)) {
+      return decoded;
+    }
+  } catch {
+    // keep trimmed
+  }
+  return trimmed;
 }

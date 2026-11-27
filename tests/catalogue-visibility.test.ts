@@ -155,14 +155,19 @@ describe("catalogue visibility rules", () => {
     assert.match(products, /That slug is already used/);
   });
 
-  test("footer and save actions follow the public category list and refresh the shared layout", () => {
+  test("footer and save actions follow the public category list and expire the catalogue tag", () => {
     const footer = readFileSync("components/site-footer.tsx", "utf8");
-    assert.match(footer, /listPublicCategories/);
+    assert.match(footer, /listNavCategories/);
     assert.doesNotMatch(footer, /collections\.map/);
     const categories = readFileSync("app/admin/category-actions.ts", "utf8");
     const products = readFileSync("app/admin/actions.ts", "utf8");
-    assert.match(categories, /revalidatePath\("\/", "layout"\)/);
-    assert.match(products, /revalidatePath\("\/", "layout"\)/);
+    const publicCache = readFileSync("lib/catalogue/public-cache.ts", "utf8");
+    assert.match(categories, /expirePublicCatalogue\(\)/);
+    assert.match(products, /expirePublicCatalogue\(\)/);
+    assert.doesNotMatch(categories, /revalidatePath\(/);
+    assert.doesNotMatch(products, /revalidatePath\(/);
+    assert.match(publicCache, /revalidateTag\(PUBLIC_CATALOGUE_TAG, "max"\)/);
+    assert.doesNotMatch(publicCache, /updateTag\(/);
     const repository = readFileSync("lib/products/repository.ts", "utf8");
     assert.match(repository, /active: true/);
     const publicCategories = readFileSync("lib/categories/public.ts", "utf8");
@@ -236,7 +241,10 @@ describe("catalogue visibility rules", () => {
     assert.match(readFileSync("components/site-header.tsx", "utf8"), /prefetch=\{true\}/);
     assert.match(readFileSync("app/admin/actions.ts", "utf8"), /expirePublicCatalogue\(\)/);
     assert.match(readFileSync("app/admin/category-actions.ts", "utf8"), /expirePublicCatalogue\(\)/);
-    assert.match(readFileSync("app/api/razorpay/webhook/route.ts", "utf8"), /revalidatePublicCatalogue\(\)/);
+    const webhook = readFileSync("app/api/razorpay/webhook/route.ts", "utf8");
+    assert.doesNotMatch(webhook, /revalidatePath\(/);
+    assert.doesNotMatch(webhook, /revalidatePublicCatalogue\(/);
+    assert.doesNotMatch(webhook, /expirePublicCatalogue\(/);
     const client = catalogueClientProduct({
       slug: "kani-1-18",
       name: "1.18",

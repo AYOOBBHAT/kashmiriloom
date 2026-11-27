@@ -3,7 +3,6 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { availabilityLabel } from "@/data/catalog";
-import { sampleProductSlugs } from "@/data/sample-products";
 import { formatInrFromPaise } from "@/lib/money";
 import { absoluteUrl } from "@/lib/site/sitemap-entries";
 import {
@@ -24,9 +23,9 @@ type ProductPageProps = {
   params: Promise<{ slug: string }>;
 };
 
-export function generateStaticParams() {
-  return sampleProductSlugs.map((slug) => ({ slug }));
-}
+// No generateStaticParams: prerendered sample slugs left Suspense holes unresolved on
+// OpenNext Cloudflare preview (see docs/phase3-1-product-detail-investigation.md).
+// On-demand rendering with catalogue "use cache" + tag invalidation is intentional.
 
 export async function generateMetadata({ params }: ProductPageProps): Promise<Metadata> {
   const { slug } = await params;

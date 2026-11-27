@@ -1,14 +1,24 @@
 const IPV4 = /^(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(?:\.(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}$/;
 
+function trustsCloudflareConnectingIp(env: Record<string, string | undefined>): boolean {
+  // OpenNext Cloudflare sets OPEN_NEXT_ORIGIN in workerd. Prefer the
+  // platform CF-Connecting-IP so preview auth rate limits are not one shared
+  // "unknown" bucket for every visitor.
+  return Boolean(env.OPEN_NEXT_ORIGIN?.trim()) || env.PREVIEW_TRUST_CF_CONNECTING_IP?.trim() === "1";
+}
+
 export function clientAddress(headers: Headers, env: Record<string, string | undefined> = process.env): string {
-  if (env.VERCEL !== "1") {
-    return "unknown";
+  if (env.VERCEL === "1") {
+    const platform = singleIp(headers.get("x-vercel-forwarded-for"));
+    if (platform) {
+      return platform;
+    }
+    return singleIp(headers.get("x-real-ip")) ?? "unknown";
   }
-  const platform = singleIp(headers.get("x-vercel-forwarded-for"));
-  if (platform) {
-    return platform;
+  if (trustsCloudflareConnectingIp(env)) {
+    return singleIp(headers.get("cf-connecting-ip")) ?? "unknown";
   }
-  return singleIp(headers.get("x-real-ip")) ?? "unknown";
+  return "unknown";
 }
 
 function singleIp(value: string | null): string | null {

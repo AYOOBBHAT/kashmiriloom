@@ -6,7 +6,7 @@ import { withPrimaryImage } from "@/lib/products/gallery";
 import type { ProductStatus } from "@/lib/products/status";
 import { categoryMembership } from "@/lib/products/membership";
 import { primaryOf } from "@/lib/products/gallery";
-import { loadSeedEnv } from "@/scripts/load-env";
+import { loadSeedEnv, requireIsolatedTestMongo } from "@/scripts/load-env";
 import { connectToDatabase, disconnectDatabase } from "@/lib/mongodb";
 import { Category } from "@/lib/models/category";
 import { Order } from "@/lib/models/order";
@@ -22,6 +22,7 @@ import { MissingAdminError, requireAdmin } from "@/lib/auth/require-admin";
 import { createGuestOrder } from "@/lib/orders/create";
 
 loadSeedEnv();
+requireIsolatedTestMongo();
 
 const SLUG = "cat-admin-weave";
 const MOVED = "cat-admin-weave-renamed";

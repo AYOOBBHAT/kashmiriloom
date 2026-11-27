@@ -1,10 +1,10 @@
 "use server";
 
-import { revalidatePath } from "next/cache";
 import { expirePublicCatalogue } from "@/lib/catalogue/public-cache";
 import { headers } from "next/headers";
 import { redirect, unstable_rethrow } from "next/navigation";
 import { checkAdminCredentials } from "@/lib/auth/credentials";
+import { previewAuthMark } from "@/lib/auth/preview-timing";
 import { clientAddress } from "@/lib/auth/rate-limit";
 import { createAdminSession, destroyAdminSession, getCurrentAdmin } from "@/lib/auth/session";
 import { CatalogueAccessError, redactSecrets } from "@/lib/catalogue-error";
@@ -41,28 +41,28 @@ function imagesFromForm(formData: FormData) {
   }));
 }
 
-function revalidateCatalogue(slug: string, category: string, collections: string[]) {
+/**
+ * Tag-only catalogue expiry. Do not call revalidatePath for public shop routes:
+ * on Cloudflare those schedule waitUntil/ISR regeneration that hangs `"use cache"`
+ * fills (Phase 2F experiments: paths/full hang /shop; tag-only stays responsive).
+ */
+function revalidateCatalogue(_slug: string, _category: string, _collections: string[]) {
   expirePublicCatalogue();
-  revalidatePath("/", "layout");
-  revalidatePath("/admin");
-  revalidatePath("/admin/products");
-  revalidatePath(`/products/${slug}`);
-  revalidatePath(`/collections/${category}`);
-  for (const extra of collections) {
-    revalidatePath(`/collections/${extra}`);
-  }
 }
 
 export async function signIn(_previous: AuthFormState, formData: FormData): Promise<AuthFormState> {
+  const started = Date.now();
   const result = await checkAdminCredentials(
     String(formData.get("email") ?? ""),
     String(formData.get("password") ?? ""),
     clientAddress(await headers()),
   );
+  previewAuthMark(result.ok ? "credentials-ok" : "credentials-failed", started);
   if (!result.ok) {
     return { message: result.message };
   }
   await createAdminSession(result.adminId);
+  previewAuthMark("session-saved", started);
   redirect("/admin");
 }
 
@@ -147,9 +147,6 @@ export async function deactivateProduct(id: string): Promise<{ message: string }
       return { message: "That shawl is no longer in the catalogue." };
     }
     expirePublicCatalogue();
-    revalidatePath("/", "layout");
-    revalidatePath("/admin");
-    revalidatePath("/admin/products");
     return { message: "The shawl is archived and hidden from the shop. The record stays, including any past orders." };
   } catch (error) {
     if (error instanceof AdminAccessError) {

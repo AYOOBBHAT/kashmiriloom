@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { after, before, beforeEach, describe, test } from "node:test";
-import { loadSeedEnv } from "@/scripts/load-env";
+import { loadSeedEnv, requireIsolatedTestMongo } from "@/scripts/load-env";
 import { connectToDatabase, disconnectDatabase } from "@/lib/mongodb";
 import { Order } from "@/lib/models/order";
 import { Product } from "@/lib/models/product";
@@ -10,6 +10,7 @@ import { readPublicOrder } from "@/lib/orders/lookup";
 import { packViewCookie } from "@/lib/orders/view-cookie";
 
 loadSeedEnv();
+requireIsolatedTestMongo();
 
 const SKUS = ["KL-P5A-HOLD", "KL-P5A-LOW", "KL-P5A-QUIET"] as const;
 const EMAIL = "phase5a@example.com";

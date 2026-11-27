@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
 import { after, before, beforeEach, describe, test } from "node:test";
-import { loadSeedEnv } from "@/scripts/load-env";
+import { loadSeedEnv, requireIsolatedTestMongo } from "@/scripts/load-env";
 import { connectToDatabase, disconnectDatabase } from "@/lib/mongodb";
 import { Order } from "@/lib/models/order";
 import { Product } from "@/lib/models/product";
 import { WebhookEvent } from "@/lib/models/webhook-event";
+import { OrderNotification } from "@/lib/models/order-notification";
 import { createGuestOrder } from "@/lib/orders/create";
 import { commitFulfilmentChange } from "@/lib/orders/fulfilment";
 import { readTestCheckoutConfig, readWebhookSecret } from "@/lib/payments/config";
@@ -13,6 +14,7 @@ import { confirmTestPayment, prepareTestPayment, receiveWebhook, reconcileUnpaid
 import { paymentSignature, webhookSignature } from "@/lib/payments/signature";
 
 loadSeedEnv();
+requireIsolatedTestMongo();
 
 const SKU = "KL-P5B-PAY";
 const PRICE = 125_000;
@@ -23,8 +25,10 @@ const savedEnv = {
   RAZORPAY_WEBHOOK_SECRET: process.env.RAZORPAY_WEBHOOK_SECRET,
 };
 
-let nishatStock = 0;
+/** Sentinel sample row — may be inactive on seed DB; tests must not require it active. */
+let nishatSnapshot: { stockQuantity: number; active: boolean } | null = null;
 let sequence = 0;
+let suiteReady = false;
 
 describe("test checkout payments", { concurrency: false }, () => {
   before(async () => {
@@ -37,33 +41,41 @@ describe("test checkout payments", { concurrency: false }, () => {
       stockQuantity: number;
       active: boolean;
     } | null>();
-    assert.ok(nishat);
-    assert.equal(nishat.active, true);
-    nishatStock = nishat.stockQuantity;
+    assert.ok(nishat, "seed catalogue must include KL-SAMPLE-NISHAT as a stock sentinel");
+    nishatSnapshot = { stockQuantity: nishat.stockQuantity, active: Boolean(nishat.active) };
     await Order.deleteMany({ "lines.sku": SKU });
     await Product.deleteMany({ sku: SKU });
     await WebhookEvent.deleteMany({ eventId: /^evt_p5b/ });
+    await OrderNotification.deleteMany({ key: /:order\.paid$/ });
     await Product.create(fixture());
+    suiteReady = true;
   });
 
   beforeEach(async () => {
     await Order.deleteMany({ "lines.sku": SKU });
     await WebhookEvent.deleteMany({ eventId: /^evt_p5b/ });
+    await OrderNotification.deleteMany({ key: /:order\.paid$/ });
     await Product.updateOne({ sku: SKU }, { stockQuantity: 4, active: true, pricePaise: PRICE });
   });
 
   after(async () => {
-    await Order.deleteMany({ "lines.sku": SKU });
-    await Product.deleteMany({ sku: SKU });
-    await WebhookEvent.deleteMany({ eventId: /^evt_p5b/ });
-    const nishat = await Product.findOne({ sku: "KL-SAMPLE-NISHAT" }).select("stockQuantity active").lean<{
-      stockQuantity: number;
-      active: boolean;
-    } | null>();
-    assert.equal(nishat?.active, true);
-    assert.equal(nishat?.stockQuantity, nishatStock);
-    restoreEnv();
-    await disconnectDatabase();
+    try {
+      if (suiteReady) {
+        await Order.deleteMany({ "lines.sku": SKU });
+        await Product.deleteMany({ sku: SKU });
+        await WebhookEvent.deleteMany({ eventId: /^evt_p5b/ });
+        await OrderNotification.deleteMany({ key: /:order\.paid$/ });
+        const nishat = await Product.findOne({ sku: "KL-SAMPLE-NISHAT" }).select("stockQuantity active").lean<{
+          stockQuantity: number;
+          active: boolean;
+        } | null>();
+        assert.equal(nishat?.active, nishatSnapshot?.active);
+        assert.equal(nishat?.stockQuantity, nishatSnapshot?.stockQuantity);
+      }
+    } finally {
+      restoreEnv();
+      await disconnectDatabase();
+    }
   });
 
   test("rejects a checkout signature that was not made with the stored order", async () => {
@@ -278,6 +290,18 @@ describe("test checkout payments", { concurrency: false }, () => {
     assert.equal(stored?.razorpayPaymentId, payment.id);
     assert.equal(await stock(), 3);
     await assert.rejects(Order.updateOne({ publicReference: reference }, { $set: { paymentStatus: "paid" } }));
+  });
+
+  test("rejects scaffold placeholder Razorpay credentials", async () => {
+    const placeholder = readTestCheckoutConfig({
+      RAZORPAY_MODE: "test",
+      RAZORPAY_KEY_ID: "rzp_test_replace_me",
+      RAZORPAY_KEY_SECRET: "replace-with-the-test-key-secret",
+    });
+    assert.equal(placeholder.ok, false);
+    if (!placeholder.ok) {
+      assert.equal(placeholder.code, "unconfigured");
+    }
   });
 
   test("rejects live mode and a live key without repeating the key", async () => {

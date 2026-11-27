@@ -1,12 +1,10 @@
 "use server";
 
-import { revalidatePath } from "next/cache";
 import { expirePublicCatalogue } from "@/lib/catalogue/public-cache";
 import { cookies, headers } from "next/headers";
 import { connection } from "next/server";
 import { clientAddress } from "@/lib/auth/rate-limit";
 import { getCurrentCustomer } from "@/lib/customers/current";
-import { purchasedCollectionPaths } from "@/lib/orders/collection-refresh";
 import { createGuestOrder } from "@/lib/orders/create";
 import { orderSubmitAllowed } from "@/lib/orders/submit-limit";
 import { ORDER_VIEW_COOKIE, orderViewCookieOptions, packViewCookie } from "@/lib/orders/view-cookie";
@@ -18,8 +16,6 @@ export type PlaceOrderState = {
   reference: string;
   code: string;
 };
-
-const SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
 export async function placeOrder(
   _previous: PlaceOrderState,
@@ -67,23 +63,8 @@ export async function placeOrder(
     packViewCookie(result.reference, result.viewToken),
     orderViewCookieOptions(process.env.NODE_ENV),
   );
+  // Stock reserved — expire catalogue "use cache" via tag only (no revalidatePath).
   expirePublicCatalogue();
-  revalidatePath("/");
-  revalidatePath("/shop");
-  try {
-    for (const path of await purchasedCollectionPaths(result.reference)) {
-      revalidatePath(path);
-    }
-  } catch {
-    console.error("Collection pages could not be revalidated.");
-  }
-  revalidatePath("/admin");
-  revalidatePath("/admin/orders");
-  for (const slug of slugs) {
-    if (typeof slug === "string" && SLUG.test(slug) && slug.length <= 80) {
-      revalidatePath(`/products/${slug}`);
-    }
-  }
 
   return { message: "", fields: {}, reference: result.reference, code: "" };
 }

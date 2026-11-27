@@ -6,7 +6,10 @@ import { cacheLife, cacheTag, io } from "next/cache";
 import { cloudinaryInfoUrl } from "@/lib/catalogue/cloudinary-delivery";
 import { sizeFromCloudinaryInfo, sizeFromImageBytes, type PhotoSize } from "@/lib/catalogue/image-dimensions";
 import { PUBLIC_CATALOGUE_TAG } from "@/lib/catalogue/public-tag";
+import { shouldSkipCatalogueImageMeasure } from "@/lib/catalogue/worker-image-measure";
 import { isApprovedImageUrl } from "@/lib/products/images";
+
+export { shouldSkipCatalogueImageMeasure } from "@/lib/catalogue/worker-image-measure";
 
 const HEADER_BYTES = 262144;
 
@@ -70,6 +73,9 @@ export async function photoSizeFor(src: string): Promise<PhotoSize | null> {
 }
 
 export async function measureImages(sources: string[]): Promise<Array<PhotoSize | null>> {
+  if (shouldSkipCatalogueImageMeasure()) {
+    return sources.map(() => null);
+  }
   const unique = [...new Set(sources.filter((src) => src.length > 0))];
   const measured = new Map<string, PhotoSize | null>();
   let cursor = 0;

@@ -1,7 +1,11 @@
-import { revalidatePath } from "next/cache";
-import { revalidatePublicCatalogue } from "@/lib/catalogue/public-cache";
 import { receiveWebhook } from "@/lib/payments/service";
 
+/**
+ * Settlement / failure recording completes inside receiveWebhook.
+ * Do not revalidatePath (Cloudflare hang risk) or expire the catalogue tag:
+ * webhook settle does not change stock; stock was reserved at order create.
+ * Duplicate events return early with duplicate:true and never reach callers' side effects.
+ */
 export async function POST(request: Request) {
   const rawBody = await request.text();
   const result = await receiveWebhook({
@@ -9,11 +13,5 @@ export async function POST(request: Request) {
     signature: request.headers.get("x-razorpay-signature") ?? "",
     eventId: request.headers.get("x-razorpay-event-id") ?? "",
   });
-  if (result.status === 200 && !result.duplicate) {
-    revalidatePublicCatalogue();
-    revalidatePath("/shop");
-    revalidatePath("/admin");
-    revalidatePath("/admin/orders");
-  }
   return new Response(null, { status: result.status });
 }

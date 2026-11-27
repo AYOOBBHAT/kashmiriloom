@@ -2,7 +2,7 @@ import { Suspense } from "react";
 import Link from "next/link";
 import { primaryNav } from "@/data/catalog";
 import { seedCategories } from "@/lib/categories/defaults";
-import { listPublicCategories } from "@/lib/categories/public";
+import { listNavCategories } from "@/lib/categories/public";
 import { Container } from "@/components/container";
 import {
   BUSINESS_ADDRESS,
@@ -32,7 +32,7 @@ function CollectionLinks({ categories }: { categories: { slug: string; name: str
 }
 
 async function PublicCollectionLinks() {
-  const categories = await listPublicCategories();
+  const categories = await listNavCategories();
   return <CollectionLinks categories={categories} />;
 }
 

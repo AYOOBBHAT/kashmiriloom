@@ -37,6 +37,8 @@ export function redactSecrets(value: string): string {
     .replace(/GOOGLE_CLIENT_ID\s*[=:]\s*\S+/gi, "GOOGLE_CLIENT_ID=[redacted]")
     .replace(/UPSTASH_REDIS_REST_TOKEN\s*[=:]\s*\S+/gi, "UPSTASH_REDIS_REST_TOKEN=[redacted]")
     .replace(/UPSTASH_REDIS_REST_URL\s*[=:]\s*\S+/gi, "UPSTASH_REDIS_REST_URL=[redacted]")
+    .replace(/ARGON2_SERVICE_SECRET\s*[=:]\s*\S+/gi, "ARGON2_SERVICE_SECRET=[redacted]")
+    .replace(/x-argon2-service-key\s*[=:]\s*\S+/gi, "x-argon2-service-key=[redacted]")
     .replace(/token=[A-Za-z0-9_-]+/g, "token=[redacted]");
 }
 

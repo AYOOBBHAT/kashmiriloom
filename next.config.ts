@@ -19,6 +19,11 @@ const nextConfig: NextConfig = {
   },
   experimental: {
     agentFeedback: true,
+    // workerd node:zlib rejects inflateSync maxOutputLength > 134217728.
+    // Next uses 5 × maxPostponedStateSize; default 100mb → 500mb → RangeError
+    // "Failed to parse postponed state" on Cloudflare Workers. 25mb → 125mb.
+    // Keep Cache Components / Partial Prefetching enabled.
+    maxPostponedStateSize: "25mb",
   },
   cacheComponents: true,
   partialPrefetching: true,
@@ -49,3 +54,7 @@ const nextConfig: NextConfig = {
 };
 
 export default nextConfig;
+
+import { initOpenNextCloudflareForDev } from "@opennextjs/cloudflare";
+initOpenNextCloudflareForDev();
+

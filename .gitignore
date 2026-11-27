@@ -37,6 +37,27 @@ yarn-error.log*
 # vercel
 .vercel
 
+# Cloudflare OpenNext
+.open-next
+.open-next-dry-preview/
+.wrangler
+.dev.vars
+.dev.vars.*
+!.dev.vars.example
+cloudflare-env.d.ts
+wrangler-tail*.jsonl
+cpu-profile*.txt
+load-levels*.txt
+
+# Captured local command output and one Razorpay test-key capture
+docs/**/*.json
+docs/**/*.jsonl
+docs/**/*.html
+docs/**/*.txt
+docs/**/*.log
+docs/**/*.err
+scripts/phase2f-standard-checkout.html
+
 # typescript
 *.tsbuildinfo
 next-env.d.ts

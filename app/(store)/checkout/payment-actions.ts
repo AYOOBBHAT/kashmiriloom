@@ -1,7 +1,5 @@
 "use server";
 
-import { revalidatePath } from "next/cache";
-import { expirePublicCatalogue } from "@/lib/catalogue/public-cache";
 import { headers } from "next/headers";
 import { connection } from "next/server";
 import { clientAddress } from "@/lib/auth/rate-limit";
@@ -47,6 +45,12 @@ export async function prepareCheckout(reference: string): Promise<PrepareCheckou
   };
 }
 
+/**
+ * Settlement completes inside confirmTestPayment before this returns.
+ * Do not call revalidatePath here (Cloudflare Worker hang risk) or expire the
+ * catalogue tag: stock was reserved at placeOrder; settle does not mutate catalogue.
+ * Order confirmation / account / admin order pages use connection() and read live.
+ */
 export async function confirmCheckout(
   reference: string,
   paymentId: string,
@@ -57,15 +61,5 @@ export async function confirmCheckout(
   if (limited) {
     return { ok: false, message: limited };
   }
-  const result = await confirmTestPayment(reference, paymentId, signature);
-  if (result.ok) {
-    expirePublicCatalogue();
-    revalidatePath("/");
-    revalidatePath("/shop");
-    revalidatePath("/admin");
-    revalidatePath("/admin/orders");
-    revalidatePath(`/orders/${result.reference}`);
-    revalidatePath(`/admin/orders/${result.reference}`);
-  }
-  return result;
+  return confirmTestPayment(reference, paymentId, signature);
 }

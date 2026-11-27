@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import type { Types } from "mongoose";
 import { after, before, beforeEach, describe, test } from "node:test";
-import { loadSeedEnv } from "@/scripts/load-env";
+import { loadSeedEnv, requireIsolatedTestMongo } from "@/scripts/load-env";
 import { hashPassword, passwordsMatch } from "@/lib/auth/password";
 import { ADMIN_COOKIE_NAME } from "@/lib/auth/cookie";
 import { clientAddress } from "@/lib/auth/rate-limit";
@@ -42,12 +42,15 @@ import { customerFromSessionToken, destroyCustomerSession } from "@/lib/customer
 import { createSecretToken, hashSecret } from "@/lib/customers/tokens";
 
 loadSeedEnv();
+requireIsolatedTestMongo();
 
 const SKU = "KL-CUST-SHAWL";
 const PASSWORD = "correct-horse-1";
 const APP = "https://shop.example";
-let nishatStock = 0;
+/** Sentinel sample row — may be inactive on seed DB; tests must not require it active. */
+let nishatSnapshot: { stockQuantity: number; active: boolean } | null = null;
 let sequence = 0;
+let suiteReady = false;
 
 describe("customer accounts", { concurrency: false }, () => {
   before(async () => {
@@ -57,9 +60,8 @@ describe("customer accounts", { concurrency: false }, () => {
       stockQuantity: number;
       active: boolean;
     } | null>();
-    assert.ok(nishat);
-    assert.equal(nishat.active, true);
-    nishatStock = nishat.stockQuantity;
+    assert.ok(nishat, "seed catalogue must include KL-SAMPLE-NISHAT as a stock sentinel");
+    nishatSnapshot = { stockQuantity: nishat.stockQuantity, active: Boolean(nishat.active) };
     await cleanup();
     await Product.create({
       name: "Customer test shawl",
@@ -74,6 +76,7 @@ describe("customer accounts", { concurrency: false }, () => {
       featured: false,
       currency: "INR",
     });
+    suiteReady = true;
   });
 
   beforeEach(async () => {
@@ -84,15 +87,20 @@ describe("customer accounts", { concurrency: false }, () => {
   });
 
   after(async () => {
-    await cleanup();
-    await Product.deleteMany({ sku: SKU });
-    const nishat = await Product.findOne({ sku: "KL-SAMPLE-NISHAT" }).select("stockQuantity active").lean<{
-      stockQuantity: number;
-      active: boolean;
-    } | null>();
-    assert.equal(nishat?.active, true);
-    assert.equal(nishat?.stockQuantity, nishatStock);
-    await disconnectDatabase();
+    try {
+      if (suiteReady) {
+        await cleanup();
+        await Product.deleteMany({ sku: SKU });
+        const nishat = await Product.findOne({ sku: "KL-SAMPLE-NISHAT" }).select("stockQuantity active").lean<{
+          stockQuantity: number;
+          active: boolean;
+        } | null>();
+        assert.equal(nishat?.active, nishatSnapshot?.active);
+        assert.equal(nishat?.stockQuantity, nishatSnapshot?.stockQuantity);
+      }
+    } finally {
+      await disconnectDatabase();
+    }
   });
 
   test("registers a normalized email, stores an Argon2id hash, and signs in before email verification", async () => {

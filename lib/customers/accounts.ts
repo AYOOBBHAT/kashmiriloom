@@ -10,6 +10,7 @@ import { normalizeEmail } from "@/lib/customers/email";
 import { consumeLimit } from "@/lib/customers/limits";
 import { customerAuthPolicy } from "@/lib/rate-limit/policy";
 import { customerPasswordMatches, hashCustomerPassword, passwordError } from "@/lib/customers/password";
+import { previewCustomerAuthMark, summarizeAuthError } from "@/lib/customers/preview-auth-diag";
 import { runOrderTransaction, transactionsUnsupported } from "@/lib/orders/transaction";
 import { openCustomerSession } from "@/lib/customers/sessions";
 import { createSecretToken, hashSecret } from "@/lib/customers/tokens";
@@ -38,11 +39,13 @@ export async function registerCustomer(
   input: { name: unknown; email: unknown; password: unknown },
   context: { ip: string; now?: number } = { ip: "unknown" },
 ): Promise<{ ok: true; customerId: string } | { ok: false; message: string; fields: AuthFields }> {
+  const started = Date.now();
   const now = context.now ?? Date.now();
   const name = typeof input.name === "string" ? input.name.trim() : "";
   const email = normalizeEmail(input.email);
   const keys = limitKeys("register", context.ip, email);
   const registration = await gate(keys, now);
+  previewCustomerAuthMark("register-rate-limit", started, { blocked: Boolean(registration) });
   if (registration) {
     return { ok: false, message: registration, fields: {} };
   }
@@ -57,24 +60,43 @@ export async function registerCustomer(
   if (passwordMessage) {
     fields.password = passwordMessage;
   }
+  previewCustomerAuthMark("register-validate", started, { fieldErrors: Object.keys(fields).length });
   if (Object.keys(fields).length > 0 || !email || typeof input.password !== "string") {
     return { ok: false, message: "Check the highlighted fields.", fields };
   }
   await connectToDatabase();
+  previewCustomerAuthMark("register-mongo-connected", started);
   try {
+    const existing = await Customer.findOne({ email }).select("_id").lean();
+    previewCustomerAuthMark("register-duplicate-lookup", started, { exists: Boolean(existing) });
+    if (existing) {
+      return { ok: false, message: REGISTER_DUPLICATE, fields: {} };
+    }
+    const hashStarted = Date.now();
+    const passwordHash = await hashCustomerPassword(input.password);
+    previewCustomerAuthMark("register-argon2-hash", started, {
+      hashMs: Date.now() - hashStarted,
+      encodedPrefix: passwordHash.slice(0, 24),
+    });
     const created = await Customer.create({
       email,
       name,
-      passwordHash: await hashCustomerPassword(input.password),
+      passwordHash,
       emailVerified: false,
       sessionVersion: 0,
     });
+    previewCustomerAuthMark("register-insert", started, { ok: true });
     return { ok: true, customerId: created.id };
   } catch (error) {
     if (duplicateKey(error)) {
+      previewCustomerAuthMark("register-duplicate-key", started);
       return { ok: false, message: REGISTER_DUPLICATE, fields: {} };
     }
-    console.error(`Customer registration failed: ${redactSecrets(error instanceof Error ? error.message : "Unknown error")}`);
+    const summary = summarizeAuthError(error);
+    previewCustomerAuthMark("register-error", started, { errorName: summary.name, errorMessage: summary.message });
+    console.error(
+      `Customer registration failed: ${summary.name}: ${redactSecrets(summary.message)}`,
+    );
     return { ok: false, message: "The account could not be created. You can try again.", fields: {} };
   }
 }
@@ -83,26 +105,36 @@ export async function loginCustomer(
   input: { email: unknown; password: unknown },
   context: { ip: string; now?: number } = { ip: "unknown" },
 ): Promise<{ ok: true; token: string; customerId: string } | { ok: false; message: string }> {
+  const started = Date.now();
   const now = context.now ?? Date.now();
   const email = normalizeEmail(input.email);
   const keys = limitKeys("login", context.ip, email);
   const blocked = await gate(keys, now);
+  previewCustomerAuthMark("login-rate-limit", started, { blocked: Boolean(blocked) });
   if (blocked) {
     return { ok: false, message: blocked };
   }
   const password = typeof input.password === "string" ? input.password : "";
   await connectToDatabase();
+  previewCustomerAuthMark("login-mongo-connected", started);
   const customer = email
     ? await Customer.findOne({ email }).select("+passwordHash email emailVerified").lean<{
         _id: { toString(): string };
         passwordHash?: string;
       } | null>()
     : null;
+  previewCustomerAuthMark("login-lookup", started, { found: Boolean(customer) });
+  const verifyStarted = Date.now();
   const matches = await customerPasswordMatches(password, customer?.passwordHash);
+  previewCustomerAuthMark("login-argon2-verify", started, {
+    verifyMs: Date.now() - verifyStarted,
+    matches,
+  });
   if (!customer || !matches) {
     return { ok: false, message: LOGIN_FAIL };
   }
   const token = await openCustomerSession(customer._id.toString(), now);
+  previewCustomerAuthMark("login-session", started, { sessionOk: Boolean(token) });
   if (!token) {
     return { ok: false, message: LOGIN_FAIL };
   }

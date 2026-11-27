@@ -3,10 +3,11 @@ import "server-only";
 import { CatalogueAccessError } from "@/lib/catalogue-error";
 import { passwordsMatch } from "@/lib/auth/password";
 import { sessionSecret } from "@/lib/auth/cookie";
+import { previewAuthMark } from "@/lib/auth/preview-timing";
 import { normalizeEmail } from "@/lib/customers/email";
 import { customerAuthPolicy } from "@/lib/rate-limit/policy";
 import { consumeLimit } from "@/lib/rate-limit/shared";
-import { connectToDatabase } from "@/lib/mongodb";
+import { withDatabaseRetry } from "@/lib/mongodb";
 import { Admin } from "@/lib/models/admin";
 
 const INVALID = "Those details were not accepted.";
@@ -20,7 +21,9 @@ export async function checkAdminCredentials(
   addressKey: string,
   now = Date.now(),
 ): Promise<{ ok: true; adminId: string } | { ok: false; message: string }> {
+  const started = Date.now();
   if (!sessionSecret()) {
+    previewAuthMark("secret-missing", started);
     return { ok: false, message: UNCONFIGURED };
   }
   const normalized = normalizeEmail(email);
@@ -29,6 +32,7 @@ export async function checkAdminCredentials(
     keys.push(`admin-login-email:${normalized}`);
   }
   const outcome = await consumeLimit(keys, customerAuthPolicy(), now);
+  previewAuthMark(`rate-limit:${outcome.decision}`, started);
   if (outcome.decision === "limited") {
     return { ok: false, message: LIMITED };
   }
@@ -37,20 +41,26 @@ export async function checkAdminCredentials(
   }
 
   if (!normalized || password.length < 1 || password.length > 200) {
+    previewAuthMark("invalid-input", started);
     return { ok: false, message: INVALID };
   }
 
   try {
-    await connectToDatabase();
-    const admin = await Admin.findOne({ email: normalized })
-      .select("+passwordHash")
-      .lean<{ _id: unknown; passwordHash?: string } | null>();
-    const matches = await passwordsMatch(password, admin?.passwordHash ?? "");
-    if (!admin || !matches) {
-      return { ok: false, message: INVALID };
-    }
-    return { ok: true, adminId: String(admin._id) };
+    return await withDatabaseRetry(async () => {
+      previewAuthMark("mongo-connected", started);
+      const admin = await Admin.findOne({ email: normalized })
+        .select("+passwordHash")
+        .lean<{ _id: unknown; passwordHash?: string } | null>();
+      previewAuthMark(admin ? "mongo-admin-found" : "mongo-admin-missing", started);
+      const matches = await passwordsMatch(password, admin?.passwordHash ?? "");
+      previewAuthMark(matches ? "bcrypt-match" : "bcrypt-mismatch", started);
+      if (!admin || !matches) {
+        return { ok: false, message: INVALID };
+      }
+      return { ok: true, adminId: String(admin._id) };
+    });
   } catch (error) {
+    previewAuthMark("credentials-error", started);
     if (error instanceof CatalogueAccessError) {
       return { ok: false, message: error.message };
     }

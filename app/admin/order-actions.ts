@@ -1,6 +1,5 @@
 "use server";
 
-import { revalidatePath } from "next/cache";
 import { expirePublicCatalogue } from "@/lib/catalogue/public-cache";
 import { redirect } from "next/navigation";
 import { CatalogueAccessError } from "@/lib/catalogue-error";
@@ -23,12 +22,9 @@ export async function saveFulfilment(
     if (!result.ok) {
       return { message: result.message };
     }
+    // Cancel restores stock into catalogue-tagged caches; other statuses are harmless SWR.
+    // Admin order pages are dynamic — no revalidatePath (Cloudflare hang risk).
     expirePublicCatalogue();
-    revalidatePath("/admin");
-    revalidatePath("/admin/orders");
-    revalidatePath(`/admin/orders/${reference}`);
-    revalidatePath("/");
-    revalidatePath("/shop");
     return { message: "Fulfilment saved." };
   } catch (error) {
     if (error instanceof AdminAccessError) {
